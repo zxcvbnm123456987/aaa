@@ -21,6 +21,7 @@ import android.view.inputmethod.*
 import android.view.inputmethod.EditorInfo.IME_ACTION_NONE
 import android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION
 import android.view.inputmethod.EditorInfo.IME_MASK_ACTION
+import android.widget.Button
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
@@ -33,6 +34,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat.Type
 import androidx.core.view.updatePadding
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.extensions.*
 import org.fossify.commons.helpers.*
 import org.fossify.keyboard.R
@@ -44,6 +49,8 @@ import org.fossify.keyboard.extensions.safeStorageContext
 import org.fossify.keyboard.helpers.*
 import org.fossify.keyboard.interfaces.OnKeyboardActionListener
 import org.fossify.keyboard.views.MyKeyboardView
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 
@@ -75,6 +82,15 @@ class SimpleKeyboardIME : InputMethodService(), OnKeyboardActionListener, Shared
 
     private lateinit var binding: KeyboardViewKeyboardBinding
 
+    private val apiKey = "YOUR_GEMINI_API_KEY"
+    private val apiService by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://generativelanguage.googleapis.com/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(GeminiApiService::class.java)
+    }
+
     override fun onInitializeInterface() {
         super.onInitializeInterface()
         safeStorageContext.getSharedPrefs().registerOnSharedPreferenceChangeListener(this)
@@ -90,7 +106,42 @@ class SimpleKeyboardIME : InputMethodService(), OnKeyboardActionListener, Shared
             mOnKeyboardActionListener = this@SimpleKeyboardIME
         }
 
+        binding.btnAutoCorrect.setOnClickListener {
+            correctTypedSentence()
+        }
+
         return binding.root
+    }
+
+    private fun correctTypedSentence() {
+        val ic = currentInputConnection ?: return
+        
+        // 1. Get the current text (last 200 chars or selection)
+        val textToCorrect = ic.getTextBeforeCursor(200, 0)?.toString() ?: ""
+        if (textToCorrect.isBlank()) return
+
+        // 2. Call Gemini API in a Coroutine
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val prompt = "Correct the grammar and spelling of this sentence. Return ONLY the corrected sentence: \"$textToCorrect\""
+                val request = GeminiRequest(listOf(Content(listOf(Part(prompt)))))
+                val response = apiService.correctText(apiKey, request)
+                
+                val result = response.candidates.firstOrNull()?.content?.parts?.firstOrNull()?.text?.trim()
+
+                withContext(Dispatchers.Main) {
+                    if (!result.isNullOrEmpty()) {
+                        // 3. Replace the text
+                        ic.beginBatchEdit()
+                        ic.deleteSurroundingText(textToCorrect.length, 0)
+                        ic.commitText(result, 1)
+                        ic.endBatchEdit()
+                    }
+                }
+            } catch (e: Exception) {
+                // Log error or show a toast
+            }
+        }
     }
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
@@ -221,7 +272,7 @@ class SimpleKeyboardIME : InputMethodService(), OnKeyboardActionListener, Shared
                     inputConnection.performEditorAction(imeOptionsActionId)
                 } else {
                     inputConnection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-                    inputConnection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    inputConnection.sendKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
                 }
             }
 
@@ -293,7 +344,7 @@ class SimpleKeyboardIME : InputMethodService(), OnKeyboardActionListener, Shared
                                     if (cachedVNTelexData.containsKey(shouldChangeText)) {
                                         inputConnection.setComposingRegion(fullText.length - shouldChangeText.length, fullText.length)
                                         inputConnection.setComposingText(cachedVNTelexData[shouldChangeText], fullText.length)
-                                        inputConnection.setComposingRegion(fullText.length, fullText.length)
+                                        inputConnection.setComposingRegion(fullText.length, full-text.length)
                                         return
                                     }
                                 }
